@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Leitor CVS</title>
+<meta name="theme-color" content="#1F3A7A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Leitor CVS">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --azul:#1F3A7A; --ok:#2E7D32; --err:#C62828; --amb:#F57C00; }
+  * { box-sizing:border-box; font-family:Arial, Helvetica, sans-serif; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:#EEF2F8; color:#1d2433; padding-bottom:env(safe-area-inset-bottom); }
+  header { background:var(--azul); color:#fff; padding:calc(10px + env(safe-area-inset-top)) 14px 10px; display:flex; align-items:center; gap:10px; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:19px; margin:0; flex:1; }
+  .pill { font-size:12px; font-weight:bold; padding:4px 9px; border-radius:20px; background:#2E7D32; white-space:nowrap; }
+  .pill.off { background:#C62828; } .pill.pend { background:#F57C00; }
+  main { padding:12px; max-width:640px; margin:0 auto; }
+  .cartao { background:#fff; border-radius:10px; padding:12px; margin-bottom:10px; box-shadow:0 1px 3px rgba(0,0,0,.12); }
+  label { display:block; font-size:12px; font-weight:bold; color:#455; margin:6px 0 3px; }
+  select, input, textarea { width:100%; font-size:17px; padding:10px; border:1.5px solid #b7c1d3; border-radius:8px; background:#fff; }
+  button { font-size:17px; font-weight:bold; padding:12px 14px; border:0; border-radius:8px; background:var(--azul); color:#fff; }
+  button.sec { background:#607D8B; } button.verde { background:var(--ok); } button.verm { background:var(--err); }
+  button:disabled { opacity:.5; }
+  .linha { display:flex; gap:8px; align-items:flex-end; } .linha > * { flex:1; }
+  .abas { display:flex; gap:6px; margin-bottom:10px; } .abas button { flex:1; background:#cfd8e6; color:#1F3A7A; } .abas button.at { background:var(--azul); color:#fff; }
+  #pessoa { font-size:18px; font-weight:bold; } #pessoa.vazio { color:#C62828; }
+  #cam { position:relative; background:#000; border-radius:10px; overflow:hidden; display:none; margin-bottom:10px; }
+  #reader { width:100%; } #reader video { width:100% !important; }
+  #camFechar { position:absolute; top:8px; right:8px; z-index:3; padding:8px 12px; font-size:15px; background:rgba(0,0,0,.6); }
+  #msg { font-size:20px; font-weight:bold; text-align:center; padding:16px 10px; border-radius:10px; margin-bottom:10px; background:#fff; color:#555; }
+  #msg.ok { background:var(--ok); color:#fff; } #msg.err { background:var(--err); color:#fff; } #msg.aviso { background:var(--amb); color:#fff; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td { padding:7px 4px; border-bottom:1px solid #e3e8f0; vertical-align:top; }
+  .st { font-size:12px; font-weight:bold; } .st.p { color:#F57C00; } .st.ok { color:#2E7D32; } .st.err { color:#C62828; }
+  .dica { font-size:13px; color:#5b6578; }
+  .big { width:100%; font-size:20px; padding:16px; margin-bottom:10px; }
+  .esc { display:none; }
+</style>
+</head>
+<body>
+<header><h1>📷 Leitor CVS</h1><span id="net" class="pill">Online</span><span id="npend" class="pill pend" style="display:none"></span></header>
+<main>
+  <!-- CONFIGURAÇÃO -->
+  <section id="tCfg" class="esc">
+    <div class="cartao">
+      <b style="font-size:18px">Configurar o Leitor</b>
+      <p class="dica">Cole aqui o <b>link do sistema Estoque de Insumos</b> (o mesmo que abre a Bipagem, com <b>?k=</b> no final). Só precisa fazer 1 vez neste celular, com internet.</p>
+      <textarea id="cfgLink" rows="3" placeholder="https://script.google.com/macros/s/.../exec?k=..."></textarea>
+      <button class="big" style="margin-top:10px" onclick="salvarCfg()">Salvar e conectar</button>
+      <div id="cfgMsg" class="dica"></div>
+    </div>
+  </section>
+
+  <!-- APP -->
+  <section id="tApp" class="esc">
+    <div class="cartao" style="display:flex;align-items:center;gap:10px">
+      <div style="flex:1">Pessoa: <span id="pessoa" class="vazio">bipe o seu crachá</span></div>
+      <button class="sec" style="padding:8px 12px;font-size:14px" onclick="sairPessoa()">Trocar</button>
+    </div>
+    <div class="abas"><button id="abBip" class="at" onclick="aba('bip')">Bipagem</button><button id="abInv" onclick="aba('inv')">Inventário</button></div>
+
+    <div id="boxBip" class="cartao">
+      <label>Posto</label>
+      <select id="posto" onchange="trocarPosto()">
+        <option value="ENTRADA">Entrada no estoque</option>
+        <option value="SAIDA">Saída do estoque</option>
+        <option value="REBARBADO">Voltou rebarbado</option>
+        <option value="VOL_INJ">VOLANTE — injetado (entra no estoque)</option>
+        <option value="VOL_SAIDA">VOLANTE — saída do estoque</option>
+        <option value="MP_ABAST">MATÉRIA-PRIMA — abastecer máquina</option>
+      </select>
+      <div class="ex" data-p="SAIDA"><label>Destino</label><select id="destino"></select></div>
+      <div class="ex" data-p="SAIDA"><label>Retirar só (pç) — vazio = saco inteiro</label><input id="qtdSai" type="number" inputmode="numeric" min="1"></div>
+      <div class="ex" data-p="ENTRADA"><label>Qtd real (só se o saco veio incompleto)</label><input id="qtdEnt" type="number" inputmode="numeric" min="1" placeholder="vazio = qtd da etiqueta"></div>
+      <div class="ex" data-p="VOL_SAIDA"><label>Destino do volante</label><select id="destVol"></select></div>
+      <div class="ex" data-p="MP_ABAST"><label>OP que está sendo abastecida</label><select id="opMP"></select></div>
+    </div>
+
+    <div id="boxInv" class="cartao" style="display:none">
+      <b>Contagem de inventário</b> <span class="dica" id="invInfo"></span>
+      <p class="dica" style="margin:4px 0 0">Bipe todas as etiquetas que estão no estoque. Saco aberto: toque na etiqueta da lista e digite a quantidade. No final, <b>Enviar contagem</b> e no sistema use <b>Inventário → 📱 Importar do celular</b>.</p>
+    </div>
+
+    <div id="cam"><button id="camFechar" onclick="fecharCam()">✕ Fechar</button><div id="reader"></div></div>
+    <button id="btnCam" class="big" onclick="abrirCam()">📷 Abrir câmera</button>
+    <div class="linha" style="margin-bottom:10px">
+      <input id="dig" placeholder="ou digite a etiqueta / crachá" autocapitalize="characters" autocomplete="off" onkeydown="if(event.key==='Enter')digitado()">
+      <button style="flex:0 0 auto" onclick="digitado()">OK</button>
+    </div>
+    <div id="msg">Pronto</div>
+
+    <div id="listaBip" class="cartao">
+      <div class="linha" style="align-items:center"><b style="flex:1">Bips deste celular</b>
+        <button class="verde" style="flex:0 0 auto;padding:8px 12px;font-size:14px" onclick="sync(true)">Enviar agora</button></div>
+      <table><tbody id="hist"></tbody></table>
+      <div class="dica" style="margin-top:8px">⏳ = guardado no celular, envia sozinho quando tiver internet · ✔ = registrado no sistema · ✖ = recusado (leia o motivo)</div>
+    </div>
+
+    <div id="listaInv" class="cartao" style="display:none">
+      <div class="linha" style="align-items:center"><b style="flex:1" id="invTit">Etiquetas contadas: 0</b>
+        <button class="verm" style="flex:0 0 auto;padding:8px 12px;font-size:14px" onclick="limparInv()">Limpar</button></div>
+      <table><tbody id="invHist"></tbody></table>
+      <button class="big verde" style="margin-top:10px" onclick="enviarInv()">Enviar contagem</button>
+      <div id="invFila" class="dica"></div>
+    </div>
+
+    <div class="cartao dica">
+      <span id="cfgInfo"></span><br>
+      <a href="javascript:void(0)" onclick="mostrarCfg()">Configurar outro sistema</a>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------- leitura pela câmera: html5-qrcode (carregado da internet 1 vez e guardado pelo sw.js)
+var LIBS = ['https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js', 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'];
+function carregarLib(i) {
+  i = i || 0; if (window.Html5Qrcode || i >= LIBS.length) return;
+  var s = document.createElement('script'); s.src = LIBS[i]; s.async = true; s.onerror = function () { carregarLib(i + 1); }; document.head.appendChild(s);
+}
+carregarLib();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+
+function sha256bytes(str){ // retorna array de bytes (signed como Apps Script)
+  var b=unescape(encodeURIComponent(str)), K=[],H=[1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225],i,j;
+  var isP=function(n){for(var f=2;f*f<=n;f++)if(n%f==0)return false;return true;}; for(var c=2,k=0;k<64;c++) if(isP(c)) K[k++]=(Math.pow(c,1/3)%1)*4294967296|0;
+  var l=b.length, w=[], bl=l*8; b+='\x80'; while(b.length%64-56) b+='\x00';
+  for(i=0;i<b.length;i++) w[i>>2]|=b.charCodeAt(i)<<((3-i)%4)*8; w[w.length]=(bl/4294967296)|0; w[w.length]=bl|0;
+  var r=function(x,n){return (x>>>n)|(x<<(32-n));};
+  for(j=0;j<w.length;j+=16){ var W=w.slice(j,j+16), a=H.slice(0);
+    for(i=0;i<64;i++){ if(i>=16){ var w15=W[i-15],w2=W[i-2]; W[i]=(W[i-16]+(r(w15,7)^r(w15,18)^(w15>>>3))+W[i-7]+(r(w2,17)^r(w2,19)^(w2>>>10)))|0; }
+      var t1=a[7]+(r(a[4],6)^r(a[4],11)^r(a[4],25))+((a[4]&a[5])^(~a[4]&a[6]))+K[i]+W[i], t2=(r(a[0],2)^r(a[0],13)^r(a[0],22))+((a[0]&a[1])^(a[0]&a[2])^(a[1]&a[2]));
+      a=[(t1+t2)|0].concat(a); a[4]=(a[4]+t1)|0; a.pop(); }
+    for(i=0;i<8;i++) H[i]=(H[i]+a[i])|0; }
+  var out=[]; for(i=0;i<8;i++) for(var s=24;s>=0;s-=8){ var v=(H[i]>>>s)&255; out.push(v>127?v-256:v); } return out;
+}
+function hex(b){ return b.map(function(x){ return ('0'+(x&255).toString(16)).slice(-2); }).join(''); }
+function tokCracha(c, pin){ return hex(sha256bytes(String(c).toUpperCase()+'|'+String(pin)+'|'+CFG.k)).slice(0,12); }
+// ---------- armazenamento local
+function L(k, def) { try { var v = localStorage.getItem('lc_' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
+function G(k, v) { try { localStorage.setItem('lc_' + k, JSON.stringify(v)); } catch (e) {} }
+var CFG = L('cfg', null), CACHE = L('cache', null), BIPS = L('bips', []), INV = L('inv', []), INVQ = L('invq', []), PESSOA = L('pessoa', null);
+if (PESSOA && (!PESSOA.t || Date.now() - PESSOA.t > 12 * 3600e3)) { PESSOA = null; }
+var el = function (id) { return document.getElementById(id); };
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function hm(t) { var d = new Date(t); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+
+// ---------- configuração
+function lerLink(txt) {
+  var m = String(txt || '').trim().match(/https:\/\/script\.google(?:usercontent)?\.com\/[^\s?#]+\/exec[^\s]*/);
+  if (!m) return null;
+  var u = m[0], k = (u.match(/[?&]k=([^&#\s]+)/) || [])[1];
+  if (!k) return null;
+  return { api: u.split('?')[0], k: decodeURIComponent(k) };
+}
+function mostrarCfg() { el('tApp').style.display = 'none'; el('tCfg').style.display = 'block'; }
+function salvarCfg() {
+  var c = lerLink(el('cfgLink').value);
+  if (!c) { el('cfgMsg').innerHTML = '<b style="color:#C62828">Link não reconhecido. Ele precisa ter /exec e ?k= no final.</b>'; return; }
+  el('cfgMsg').textContent = 'Conectando...';
+  api({ acao: 'cfg' }, c).then(function (r) {
+    CFG = c; G('cfg', c); CACHE = r; G('cache', r);
+    el('cfgMsg').textContent = ''; iniciar();
+  }).catch(function (e) { el('cfgMsg').innerHTML = '<b style="color:#C62828">Não conectou: ' + esc(e.message) + '</b>'; });
+}
+function api(body, c) {
+  c = c || CFG; body.k = c.k;
+  return fetch(c.api, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (j) { if (!j.ok) throw new Error(j.erro || 'erro'); return j; });
+}
+function atualizarCache() {
+  if (!CFG || !navigator.onLine) return;
+  api({ acao: 'cfg' }).then(function (r) { CACHE = r; G('cache', r); preencher(); }).catch(function () {});
+}
+function preencher() {
+  var c = CACHE || {}, op = function (id, arr, vazio) { var s = el(id), v = s.value; s.innerHTML = (vazio ? '<option value="">— escolha —</option>' : '') + (arr || []).map(function (x) { return typeof x === 'string' ? '<option>' + esc(x) + '</option>' : '<option value="' + esc(x.ref) + '">' + esc(x.txt) + '</option>'; }).join(''); s.value = v; };
+  op('destino', c.destinos, true); op('destVol', c.volDestinos, true); op('opMP', c.opsMP, true);
+  var p = L('posto', null); if (p) el('posto').value = p;
+  ['destino', 'destVol', 'opMP'].forEach(function (id) { var v = L('sel_' + id, ''); if (v) el(id).value = v; el(id).onchange = function () { G('sel_' + id, el(id).value); }; });
+  el('cfgInfo').textContent = 'Conectado ao sistema · listas atualizadas em ' + (c.quando || '—');
+}
+
+// ---------- pessoa (crachá)
+function pref() { return (CACHE && CACHE.prefCracha) || 'OP-'; }
+function setPessoa(cod) {
+  var ops = (CACHE && CACHE.operadores) || [], o = ops.filter(function (x) { return x.c === cod; })[0];
+  if (ops.length && !o) { msg('CRACHÁ NÃO CADASTRADO: ' + cod, 'err'); som(false); return; }
+  var entra = function (tok) { PESSOA = { c: cod, n: o ? o.n : cod, tok: tok || '', t: Date.now() }; G('pessoa', PESSOA); mostrarPessoa(); msg('Olá, ' + PESSOA.n + '! Pode bipar.', 'ok'); som(true); };
+  if (!(CACHE && CACHE.exige) || !o) return entra('');
+  if (!o.tem) { msg(o.n + ': crie a sua senha primeiro no sistema (tela Bipagem, bipando o crachá).', 'err'); som(false); return; }
+  fecharCam();
+  var pin = prompt('Senha de ' + o.n + ' (' + cod + '):'); if (!pin) { msg('Crachá não confirmado.', 'err'); return; }
+  var tok = tokCracha(cod, pin.trim());
+  if (hex(sha256bytes(tok)).slice(0, 12) !== o.h) { msg('Senha incorreta.', 'err'); som(false); return; }
+  entra(tok);
+}
+function crachaEnvio() { return PESSOA ? PESSOA.c + (PESSOA.tok ? '#' + PESSOA.tok : '') : ''; }
+function mostrarPessoa() { el('pessoa').textContent = PESSOA ? PESSOA.n : 'bipe o seu crachá'; el('pessoa').className = PESSOA ? '' : 'vazio'; }
+function sairPessoa() { PESSOA = null; G('pessoa', null); mostrarPessoa(); msg('Bipe o crachá de quem vai usar.', ''); }
+
+// ---------- abas e postos
+var ABA = L('aba', 'bip');
+function aba(a) {
+  ABA = a; G('aba', a);
+  el('abBip').className = a === 'bip' ? 'at' : ''; el('abInv').className = a === 'inv' ? 'at' : '';
+  el('boxBip').style.display = el('listaBip').style.display = a === 'bip' ? '' : 'none';
+  el('boxInv').style.display = el('listaInv').style.display = a === 'inv' ? '' : 'none';
+  desenhar();
+}
+function trocarPosto() {
+  var p = el('posto').value; G('posto', p);
+  document.querySelectorAll('.ex').forEach(function (d) { d.style.display = d.getAttribute('data-p') === p ? '' : 'none'; });
+}
+
+// ---------- feedback
+var AC = null;
+function som(ok) {
+  try { navigator.vibrate && navigator.vibrate(ok ? 80 : [120, 80, 120]); } catch (e) {}
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    var o = AC.createOscillator(), g = AC.createGain(); o.connect(g); g.connect(AC.destination);
+    o.frequency.value = ok ? 1500 : 300; g.gain.value = 0.15; o.start(); o.stop(AC.currentTime + (ok ? 0.12 : 0.35));
+  } catch (e) {}
+}
+function msg(t, cls) { var m = el('msg'); m.textContent = t; m.className = cls || ''; }
+
+// ---------- leitura (câmera ou digitado)
+var ULT = { c: '', t: 0 };
+function lido(cod) {
+  cod = String(cod || '').trim().toUpperCase().replace(/^\*|\*$/g, '');
+  if (!cod) return;
+  var agora = Date.now();
+  if (cod === ULT.c && agora - ULT.t < 3000) return;   // a câmera lê o mesmo código várias vezes seguidas
+  ULT = { c: cod, t: agora };
+  if (cod.indexOf(pref()) === 0) { setPessoa(cod); return; }
+  if (!PESSOA) { msg('Bipe primeiro o seu CRACHÁ', 'err'); som(false); return; }
+  if (ABA === 'inv') return lidoInv(cod, agora);
+  var p = el('posto').value, b = { id: uid(), t: agora, posto: p, cracha: crachaEnvio(), etiqueta: cod, s: 'p', msg: '' };
+  if (p === 'VOL_INJ' || p === 'VOL_SAIDA') { if (cod.indexOf('VL-') !== 0) { msg('ISSO NÃO É ETIQUETA DE VOLANTE (VL-...)', 'err'); som(false); return; } }
+  else if (p === 'MP_ABAST') { if (!/^(MP|MO|SB)-/.test(cod)) { msg('ISSO NÃO É ETIQUETA DE MATÉRIA-PRIMA (MP-...)', 'err'); som(false); return; } }
+  else if (/^(VL|MP|MO|SB)-/.test(cod)) { msg('Etiqueta ' + cod.split('-')[0] + '- não é deste posto. Troque o posto.', 'err'); som(false); return; }
+  if (p === 'SAIDA') { if (!el('destino').value) { msg('ESCOLHA O DESTINO', 'err'); som(false); return; } b.destino = el('destino').value; b.qtd = el('qtdSai').value || ''; el('qtdSai').value = ''; }
+  if (p === 'ENTRADA') { b.qtd = el('qtdEnt').value || ''; el('qtdEnt').value = ''; }
+  if (p === 'VOL_SAIDA') { if (!el('destVol').value) { msg('ESCOLHA O DESTINO', 'err'); som(false); return; } b.destino = el('destVol').value; }
+  if (p === 'MP_ABAST') { if (!el('opMP').value) { msg('ESCOLHA A OP', 'err'); som(false); return; } b.opRef = el('opMP').value; }
+  var rep = BIPS.filter(function (x) { return x.etiqueta === cod && x.posto === p && x.s !== 'err' && agora - x.t < 864e5; })[0];
+  if (rep && p !== 'SAIDA') { msg('JÁ BIPADO AQUI às ' + hm(rep.t) + ' — ' + cod, 'aviso'); som(false); return; }
+  BIPS.unshift(b); if (BIPS.length > 600) BIPS.length = 600; G('bips', BIPS);
+  msg('✔ ' + cod + (navigator.onLine ? '' : ' — guardado (off-line)'), 'ok'); som(true);
+  desenhar(); agendarSync(400);
+}
+function lidoInv(cod, t) {
+  if (/^(OP|MP|MO|SB)-/.test(cod)) { msg('Etiqueta ' + cod + ' não entra no inventário de peças.', 'err'); som(false); return; }
+  if (INV.some(function (x) { return x.num === cod; })) { msg('JÁ CONTADA — ' + cod, 'aviso'); som(false); return; }
+  INV.unshift({ num: cod, qtd: '', t: t }); G('inv', INV);
+  msg('✔ ' + cod + ' (' + INV.length + ')', 'ok'); som(true); desenhar();
+}
+function digitado() { var v = el('dig').value; el('dig').value = ''; ULT = { c: '', t: 0 }; lido(v); }
+
+// ---------- câmera
+var CAM = null;
+function abrirCam() {
+  if (!window.Html5Qrcode) { msg('Leitor da câmera ainda não carregou. Abra o app 1 vez com internet.', 'err'); carregarLib(); return; }
+  el('cam').style.display = 'block'; el('btnCam').style.display = 'none';
+  var F = window.Html5QrcodeSupportedFormats || {}, fm = [F.CODE_39, F.CODE_128, F.QR_CODE, F.EAN_13, F.ITF].filter(function (x) { return x !== undefined; });
+  CAM = new Html5Qrcode('reader', { formatsToSupport: fm, verbose: false, useBarCodeDetectorIfSupported: true, experimentalFeatures: { useBarCodeDetectorIfSupported: true } });
+  CAM.start({ facingMode: 'environment' }, { fps: 12, qrbox: function (w, h) { return { width: Math.floor(w * 0.85), height: Math.floor(Math.min(h, w) * 0.45) }; } },
+    function (txt) { lido(txt); }, function () {})
+    .catch(function (e) { fecharCam(); msg('Câmera bloqueada: libere a câmera para este app nas configurações do celular.', 'err'); });
+}
+function fecharCam() {
+  el('cam').style.display = 'none'; el('btnCam').style.display = '';
+  if (CAM) { var c = CAM; CAM = null; c.stop().then(function () { c.clear(); }).catch(function () {}); }
+}
+
+// ---------- envio para o sistema
+var SYNC = false, TIM = null;
+function agendarSync(ms) { clearTimeout(TIM); TIM = setTimeout(sync, ms || 15000); }
+function sync(manual) {
+  if (!CFG) return;
+  if (SYNC) return;
+  if (!navigator.onLine) { if (manual) msg('Sem internet agora. Os bips ficam guardados e vão sozinhos depois.', 'aviso'); agendarSync(); status(); return; }
+  var pend = BIPS.filter(function (x) { return x.s === 'p'; }).reverse().slice(0, 40);
+  var inv = INVQ[0];
+  if (!pend.length && !inv) { status(); agendarSync(30000); return; }
+  SYNC = true; status();
+  var pr = pend.length ? api({ acao: 'sync', bips: pend.map(function (x) { return { id: x.id, t: x.t, posto: x.posto, cracha: x.cracha, etiqueta: x.etiqueta, destino: x.destino, qtd: x.qtd, opRef: x.opRef }; }) })
+    .then(function (r) {
+      var M = {}; r.res.forEach(function (x) { M[x.id] = x; });
+      BIPS.forEach(function (b) { var x = M[b.id]; if (x) { b.s = x.ok ? 'ok' : 'err'; b.msg = x.msg; b.desc = x.desc || b.desc; } });
+      G('bips', BIPS);
+      var erros = r.res.filter(function (x) { return !x.ok && !x.rep; }).length;
+      if (erros) { msg(erros + ' bip(s) recusado(s) pelo sistema — veja em vermelho na lista', 'err'); som(false); }
+    }) : Promise.resolve();
+  pr.then(function () {
+    if (!inv) return;
+    return api({ acao: 'inv', id: inv.id, cracha: inv.cracha, itens: inv.itens }).then(function (r) { INVQ.shift(); G('invq', INVQ); msg('Contagem enviada: ' + r.n + ' etiqueta(s). No sistema: Inventário → 📱 Importar do celular', 'ok'); });
+  }).catch(function (e) { if (manual) msg('Não enviou: ' + e.message + '. Tenta de novo sozinho.', 'aviso'); })
+    .then(function () { SYNC = false; desenhar(); status(); agendarSync(BIPS.some(function (x) { return x.s === 'p'; }) || INVQ.length ? 4000 : 30000); });
+}
+function status() {
+  var on = navigator.onLine, n = BIPS.filter(function (x) { return x.s === 'p'; }).length + INVQ.length;
+  el('net').textContent = SYNC ? 'Enviando…' : on ? 'Online' : 'Off-line'; el('net').className = 'pill' + (on ? '' : ' off');
+  el('npend').style.display = n ? '' : 'none'; el('npend').textContent = n + ' a enviar';
+}
+window.addEventListener('online', function () { status(); sync(); });
+window.addEventListener('offline', status);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) { sync(); } else fecharCam(); });
+
+// ---------- inventário
+function enviarInv() {
+  if (!INV.length) { msg('Nenhuma etiqueta contada.', 'err'); return; }
+  if (!PESSOA) { msg('Bipe primeiro o seu CRACHÁ', 'err'); return; }
+  if (!confirm('Enviar a contagem com ' + INV.length + ' etiqueta(s)?')) return;
+  INVQ.push({ id: 'INV-' + uid(), cracha: crachaEnvio(), itens: INV.slice().reverse() }); G('invq', INVQ);
+  INV = []; G('inv', INV); desenhar(); msg(navigator.onLine ? 'Enviando contagem...' : 'Contagem guardada — envia quando tiver internet', 'ok'); sync(true);
+}
+function limparInv() { if (INV.length && !confirm('Apagar a contagem atual (' + INV.length + ' etiquetas)?')) return; INV = []; G('inv', INV); desenhar(); }
+function qtdInv(i) {
+  var q = prompt('Quantas peças tem no saco ' + INV[i].num + '?\n(vazio = saco cheio)', INV[i].qtd || ''); if (q === null) return;
+  INV[i].qtd = q.replace(/\D/g, ''); G('inv', INV); desenhar();
+}
+function tirarInv(i) { INV.splice(i, 1); G('inv', INV); desenhar(); }
+
+// ---------- lista
+var NOMES = { ENTRADA: 'Entrada', SAIDA: 'Saída', REBARBADO: 'Rebarbado', VOL_INJ: 'Volante injetado', VOL_SAIDA: 'Volante saída', MP_ABAST: 'Abastecer MP' };
+function desenhar() {
+  el('hist').innerHTML = BIPS.slice(0, 80).map(function (b) {
+    var st = b.s === 'p' ? '<span class="st p">⏳ guardado</span>' : b.s === 'ok' ? '<span class="st ok">✔ ' + esc(b.msg) + '</span>' : '<span class="st err">✖ ' + esc(b.msg) + '</span>';
+    return '<tr><td style="white-space:nowrap">' + hm(b.t) + '</td><td><b>' + esc(b.etiqueta) + '</b><br><span class="dica">' + esc(NOMES[b.posto] || b.posto) + (b.destino ? ' → ' + esc(b.destino) : '') + (b.desc ? ' · ' + esc(b.desc) : '') + '</span><br>' + st + '</td></tr>';
+  }).join('') || '<tr><td class="dica">Nenhum bip ainda.</td></tr>';
+  el('invTit').textContent = 'Etiquetas contadas: ' + INV.length;
+  el('invHist').innerHTML = INV.map(function (x, i) {
+    return '<tr><td>' + (INV.length - i) + '</td><td onclick="qtdInv(' + i + ')"><b>' + esc(x.num) + '</b>' + (x.qtd ? ' <span class="st p">qtd ' + esc(x.qtd) + '</span>' : ' <span class="dica">(toque p/ qtd)</span>') + '</td><td style="text-align:right"><a href="javascript:void(0)" style="color:#C62828" onclick="tirarInv(' + i + ')">tirar</a></td></tr>';
+  }).join('') || '<tr><td class="dica">Nenhuma etiqueta contada.</td></tr>';
+  el('invFila').textContent = INVQ.length ? INVQ.length + ' contagem(ns) aguardando envio' : '';
+  el('invInfo').textContent = INV.length ? '— ' + INV.length + ' etiqueta(s)' : '';
+  status();
+}
+function limparVelhos() {   // guarda só 3 dias de bips já enviados
+  var lim = Date.now() - 3 * 864e5; BIPS = BIPS.filter(function (b) { return b.s === 'p' || b.t > lim; }); G('bips', BIPS);
+}
+
+// ---------- início
+function iniciar() {
+  el('tCfg').style.display = 'none'; el('tApp').style.display = 'block';
+  limparVelhos(); preencher(); trocarPosto(); mostrarPessoa(); aba(ABA); atualizarCache(); sync();
+}
+if (CFG) iniciar(); else mostrarCfg();
+</script>
+</body>
+</html>
