@@ -1,5 +1,5 @@
 // Leitor CVS — guarda o app e o leitor de código no celular para abrir sem internet
-var V = 'leitor-cvs-v2';
+var V = 'leitor-cvs-v3';
 var APP = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'icon-180.png'];
 var LIBS = ['https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js', 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'];
 self.addEventListener('install', function (e) {
