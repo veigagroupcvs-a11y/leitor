@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CVS Systems</title>
+<meta name="theme-color" content="#1F3A7A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CVS Systems">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; font-family: Arial, Helvetica, sans-serif; }
+  html, body { margin: 0; height: 100%; background: #1F3A7A; }
+  #app { position: fixed; inset: 0; top: env(safe-area-inset-top); border: 0; width: 100%; height: calc(100% - env(safe-area-inset-top)); background: #fff; display: none; }
+  #cfg, #off { display: none; min-height: 100%; align-items: center; justify-content: center; padding: 20px; }
+  .box { background: #fff; border-radius: 12px; padding: 22px; max-width: 520px; width: 100%; text-align: center; }
+  .box img { width: 90px; height: 90px; }
+  h1 { color: #1F3A7A; margin: 8px 0 4px; font-size: 24px; }
+  p { color: #444; font-size: 15px; }
+  textarea { width: 100%; font-size: 15px; padding: 10px; border: 1.5px solid #b7c1d3; border-radius: 8px; }
+  button { font-size: 17px; font-weight: bold; padding: 12px 18px; border: 0; border-radius: 8px; background: #1F3A7A; color: #fff; margin-top: 10px; width: 100%; }
+  button.sec { background: #607D8B; }
+  #msg { color: #C62828; font-weight: bold; min-height: 20px; margin-top: 8px; }
+  #menu { position: fixed; right: 6px; bottom: 6px; z-index: 5; width: 34px; height: 34px; border-radius: 50%; padding: 0; margin: 0; font-size: 16px; background: rgba(31,58,122,.55); display: none; }
+</style>
+</head>
+<body>
+<div id="cfg"><div class="box">
+  <img src="icon-192.png" alt="CVS Systems">
+  <h1>CVS Systems</h1>
+  <p>Cole aqui o <b>link do sistema</b> (o mesmo que abre a Bipagem, com <b>?k=</b> no final). Só precisa fazer 1 vez neste aparelho.</p>
+  <textarea id="link" rows="3" placeholder="https://script.google.com/macros/s/.../exec?k=..."></textarea>
+  <button onclick="salvar()">Salvar e abrir</button>
+  <div id="msg"></div>
+</div></div>
+<div id="off"><div class="box">
+  <img src="icon-192.png" alt="">
+  <h1>Sem internet</h1>
+  <p>O CVS Systems precisa de internet. Para bipar sem internet use o app <b>Leitor CVS</b>.</p>
+  <button onclick="location.reload()">Tentar de novo</button>
+</div></div>
+<iframe id="app" allow="clipboard-write; clipboard-read; fullscreen" title="CVS Systems"></iframe>
+<button id="menu" title="Opções" onclick="opcoes()">⋯</button>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+var el = function (id) { return document.getElementById(id); };
+function ler() { try { return JSON.parse(localStorage.getItem('cvs_sys') || 'null'); } catch (e) { return null; } }
+function lerLink(t) {
+  var m = String(t || '').trim().match(/https:\/\/script\.google(?:usercontent)?\.com\/[^\s?#]+\/exec[^\s]*/); if (!m) return null;
+  var k = (m[0].match(/[?&]k=([^&#\s]+)/) || [])[1]; if (!k) return null;
+  return m[0].split('?')[0] + '?k=' + k;
+}
+function salvar() {
+  var u = lerLink(el('link').value);
+  if (!u) { el('msg').textContent = 'Link não reconhecido: precisa ter /exec e ?k= no final.'; return; }
+  try { localStorage.setItem('cvs_sys', JSON.stringify({ url: u })); } catch (e) {}
+  abrir(u);
+}
+function abrir(u) {
+  el('cfg').style.display = 'none';
+  if (!navigator.onLine) { el('off').style.display = 'flex'; return; }
+  el('off').style.display = 'none'; el('app').style.display = 'block'; el('menu').style.display = 'block';
+  if (el('app').src !== u) el('app').src = u;
+}
+function opcoes() {
+  var r = prompt('Digite:\n1 = Recarregar o sistema\n2 = Abrir no navegador\n3 = Trocar o link do sistema', '1');
+  var c = ler();
+  if (r === '1') { el('app').src = 'about:blank'; setTimeout(function () { abrir(c.url); }, 50); }
+  else if (r === '2') window.open(c.url, '_blank');
+  else if (r === '3') { el('app').style.display = 'none'; el('menu').style.display = 'none'; el('cfg').style.display = 'flex'; el('link').value = c ? c.url : ''; }
+}
+window.addEventListener('online', function () { var c = ler(); if (c) abrir(c.url); });
+var c0 = ler(); if (c0 && c0.url) abrir(c0.url); else el('cfg').style.display = 'flex';
+</script>
+</body>
+</html>
