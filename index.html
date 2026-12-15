@@ -74,12 +74,17 @@
         <option value="VOL_SAIDA">VOLANTE — saída do estoque</option>
         <option value="MP_ABAST">MATÉRIA-PRIMA — abastecer máquina</option>
         <option value="MP_BAIXA">MATÉRIA-PRIMA — baixa (correção de estoque)</option>
+        <option value="EXP_ENT">EXPEDIÇÃO — entrada (etiquetas do dia)</option>
+        <option value="EXP_SAI">EXPEDIÇÃO — saída (embalada / pallet)</option>
+        <option value="EXP_CANC">EXPEDIÇÃO — cancelar etiqueta</option>
       </select>
       <div class="ex" data-p="SAIDA"><label>Destino</label><select id="destino"></select></div>
       <div class="ex" data-p="SAIDA"><label>Retirar só (pç) — vazio = saco inteiro</label><input id="qtdSai" type="number" inputmode="numeric" min="1"></div>
       <div class="ex" data-p="ENTRADA"><label>Qtd real (só se o saco veio incompleto)</label><input id="qtdEnt" type="number" inputmode="numeric" min="1" placeholder="vazio = qtd da etiqueta"></div>
       <div class="ex" data-p="VOL_SAIDA"><label>Destino do volante</label><select id="destVol"></select></div>
       <div class="ex" data-p="MP_ABAST"><label>OP que está sendo abastecida</label><select id="opMP"></select></div>
+      <div class="ex" data-p="EXP_ENT"><label>Conta</label><select id="contaExp" onchange="G('sel_contaExp', this.value)"></select></div>
+      <div class="ex" data-p="EXP_CANC"><label>Motivo do cancelamento</label><input id="motExp" placeholder="pedido cancelado"></div>
       <div class="ex" data-p="MP_BAIXA"><label>Motivo da baixa (obrigatório)</label><input id="motBx" list="lstMotBx" placeholder="ex.: usado sem bipar">
         <datalist id="lstMotBx"><option>Usado sem bipar</option><option>Saco não existe</option><option>Material estragado / contaminado</option><option>Etiqueta duplicada</option><option>Acerto de inventário</option></datalist>
         <div class="dica" style="margin-top:4px">Precisa de crachá com permissão de cadastro.</div></div>
@@ -186,7 +191,7 @@ function atualizarCache() {
 }
 function preencher() {
   var c = CACHE || {}, op = function (id, arr, vazio) { var s = el(id), v = s.value; s.innerHTML = (vazio ? '<option value="">— escolha —</option>' : '') + (arr || []).map(function (x) { return typeof x === 'string' ? '<option>' + esc(x) + '</option>' : '<option value="' + esc(x.ref) + '">' + esc(x.txt) + '</option>'; }).join(''); s.value = v; };
-  op('destino', c.destinos, true); op('destVol', c.volDestinos, true); op('opMP', c.opsMP, true);
+  op('destino', c.destinos, true); op('contaExp', c.contasExp, true); if (!el('contaExp').value && L('sel_contaExp', '')) el('contaExp').value = L('sel_contaExp', ''); op('destVol', c.volDestinos, true); op('opMP', c.opsMP, true);
   var p = L('posto', null); if (p) el('posto').value = p;
   el('motBx').value = L('sel_motBx', '');
   ['destino', 'destVol', 'opMP'].forEach(function (id) { var v = L('sel_' + id, ''); if (v) el(id).value = v; el(id).onchange = function () { G('sel_' + id, el(id).value); }; });
@@ -248,8 +253,13 @@ function lido(cod) {
   if (cod.indexOf(pref()) === 0) { setPessoa(cod); return; }
   if (!PESSOA) { msg('Bipe primeiro o seu CRACHÁ', 'err'); som(false); return; }
   if (ABA === 'inv') return lidoInv(cod, agora);
+  if (/^EXP_/.test(el('posto').value)) cod = expCod(cod);
   var p = el('posto').value, b = { id: uid(), t: agora, posto: p, cracha: crachaEnvio(), etiqueta: cod, s: 'p', msg: '' };
-  if (p === 'VOL_INJ' || p === 'VOL_SAIDA') { if (cod.indexOf('VL-') !== 0) { msg('ISSO NÃO É ETIQUETA DE VOLANTE (VL-...)', 'err'); som(false); return; } }
+  if (/^EXP_/.test(p)) {
+    if (p === 'EXP_ENT') { if (!el('contaExp').value) { msg('ESCOLHA A CONTA', 'err'); som(false); return; } b.conta = el('contaExp').value; }
+    if (p === 'EXP_CANC') b.motivo = el('motExp').value.trim() || 'Pedido cancelado';
+  }
+  else if (p === 'VOL_INJ' || p === 'VOL_SAIDA') { if (cod.indexOf('VL-') !== 0) { msg('ISSO NÃO É ETIQUETA DE VOLANTE (VL-...)', 'err'); som(false); return; } }
   else if (p === 'MP_ABAST' || p === 'MP_BAIXA') { if (!/^(MP|MO|SB)-/.test(cod)) { msg('ISSO NÃO É ETIQUETA DE MATÉRIA-PRIMA (MP-...)', 'err'); som(false); return; } }
   else if (/^(VL|MP|MO|SB)-/.test(cod)) { msg('Etiqueta ' + cod.split('-')[0] + '- não é deste posto. Troque o posto.', 'err'); som(false); return; }
   if (p === 'SAIDA') { if (!el('destino').value) { msg('ESCOLHA O DESTINO', 'err'); som(false); return; } b.destino = el('destino').value; b.qtd = el('qtdSai').value || ''; el('qtdSai').value = ''; }
@@ -263,6 +273,12 @@ function lido(cod) {
   BIPS.unshift(b); if (BIPS.length > 600) BIPS.length = 600; G('bips', BIPS);
   msg('✔ ' + cod + (navigator.onLine ? '' : ' — guardado (off-line)'), 'ok'); som(true);
   desenhar(); agendarSync(400);
+}
+function expCod(t) {   // QR do Mercado Livre: {"id":"4401...","t":"lm"} → só o número
+  t = String(t || '').trim(); var m = t.match(/"?ID"?\s*[:=]\s*"?([A-Z0-9\-]+)/i);
+  if (m && /[{"]/.test(t)) return m[1].toUpperCase();
+  if (/[{}"]/.test(t)) { var d = t.match(/\d{8,}/); if (d) return d[0]; }
+  return t.replace(/\s+/g, '').toUpperCase();
 }
 function lidoInv(cod, t) {
   if (/^(OP|MP|MO|SB)-/.test(cod)) { msg('Etiqueta ' + cod + ' não entra no inventário de peças.', 'err'); som(false); return; }
@@ -299,13 +315,15 @@ function sync(manual) {
   var inv = INVQ[0];
   if (!pend.length && !inv) { status(); agendarSync(30000); return; }
   SYNC = true; status();
-  var pr = pend.length ? api({ acao: 'sync', bips: pend.map(function (x) { return { id: x.id, t: x.t, posto: x.posto, cracha: x.cracha, etiqueta: x.etiqueta, destino: x.destino, qtd: x.qtd, opRef: x.opRef, motivo: x.motivo }; }) })
+  var pr = pend.length ? api({ acao: 'sync', bips: pend.map(function (x) { return { id: x.id, t: x.t, posto: x.posto, cracha: x.cracha, etiqueta: x.etiqueta, destino: x.destino, qtd: x.qtd, opRef: x.opRef, motivo: x.motivo, conta: x.conta }; }) })
     .then(function (r) {
       var M = {}; r.res.forEach(function (x) { M[x.id] = x; });
       BIPS.forEach(function (b) { var x = M[b.id]; if (x) { b.s = x.ok ? 'ok' : 'err'; b.msg = x.msg; b.desc = x.desc || b.desc; } });
       G('bips', BIPS);
       var erros = r.res.filter(function (x) { return !x.ok && !x.rep; }).length;
-      if (erros) { msg(erros + ' bip(s) recusado(s) pelo sistema — veja em vermelho na lista', 'err'); som(false); }
+      var av = r.res.filter(function (x) { return x.desc && x.desc.indexOf('⚠') === 0 && !x.rep; });
+      if (av.length) { var b0 = BIPS.filter(function (b) { return b.id === av[0].id; })[0]; msg('⚠ ' + (b0 ? b0.etiqueta + ' — ' : '') + av[0].msg, 'err'); som(false); setTimeout(function () { som(false); }, 700); setTimeout(function () { som(false); }, 1400); }
+      else if (erros) { msg(erros + ' bip(s) recusado(s) pelo sistema — veja em vermelho na lista', 'err'); som(false); }
     }) : Promise.resolve();
   pr.then(function () {
     if (!inv) return;
@@ -338,11 +356,11 @@ function qtdInv(i) {
 function tirarInv(i) { INV.splice(i, 1); G('inv', INV); desenhar(); }
 
 // ---------- lista
-var NOMES = { ENTRADA: 'Entrada', SAIDA: 'Saída', REBARBADO: 'Rebarbado', VOL_INJ: 'Volante injetado', VOL_SAIDA: 'Volante saída', MP_ABAST: 'Abastecer MP', MP_BAIXA: 'Baixa MP' };
+var NOMES = { ENTRADA: 'Entrada', SAIDA: 'Saída', REBARBADO: 'Rebarbado', VOL_INJ: 'Volante injetado', VOL_SAIDA: 'Volante saída', MP_ABAST: 'Abastecer MP', MP_BAIXA: 'Baixa MP', EXP_ENT: 'Expedição entrada', EXP_SAI: 'Expedição saída', EXP_CANC: 'Expedição cancelar' };
 function desenhar() {
   el('hist').innerHTML = BIPS.slice(0, 80).map(function (b) {
     var st = b.s === 'p' ? '<span class="st p">⏳ guardado</span>' : b.s === 'ok' ? '<span class="st ok">✔ ' + esc(b.msg) + '</span>' : '<span class="st err">✖ ' + esc(b.msg) + '</span>';
-    return '<tr><td style="white-space:nowrap">' + hm(b.t) + '</td><td><b>' + esc(b.etiqueta) + '</b><br><span class="dica">' + esc(NOMES[b.posto] || b.posto) + (b.destino ? ' → ' + esc(b.destino) : '') + (b.motivo ? ' — ' + esc(b.motivo) : '') + (b.desc ? ' · ' + esc(b.desc) : '') + '</span><br>' + st + '</td></tr>';
+    return '<tr><td style="white-space:nowrap">' + hm(b.t) + '</td><td><b>' + esc(b.etiqueta) + '</b><br><span class="dica">' + esc(NOMES[b.posto] || b.posto) + (b.destino ? ' → ' + esc(b.destino) : '') + (b.conta ? ' → ' + esc(b.conta) : '') + (b.motivo ? ' — ' + esc(b.motivo) : '') + (b.desc ? ' · ' + esc(b.desc) : '') + '</span><br>' + st + '</td></tr>';
   }).join('') || '<tr><td class="dica">Nenhum bip ainda.</td></tr>';
   el('invTit').textContent = 'Etiquetas contadas: ' + INV.length;
   el('invHist').innerHTML = INV.map(function (x, i) {
