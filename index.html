@@ -83,6 +83,7 @@
       <div class="ex" data-p="ENTRADA"><label>Qtd real (só se o saco veio incompleto)</label><input id="qtdEnt" type="number" inputmode="numeric" min="1" placeholder="vazio = qtd da etiqueta"></div>
       <div class="ex" data-p="VOL_SAIDA"><label>Destino do volante</label><select id="destVol"></select></div>
       <div class="ex" data-p="MP_ABAST"><label>OP que está sendo abastecida</label><select id="opMP"></select></div>
+      <div class="ex" data-p="EXP_ENT"><label>Plataforma</label><select id="platExp" onchange="G('sel_platExp', this.value)"></select></div>
       <div class="ex" data-p="EXP_ENT"><label>Conta</label><select id="contaExp" onchange="G('sel_contaExp', this.value)"></select></div>
       <div class="ex" data-p="EXP_CANC"><label>Motivo do cancelamento</label><input id="motExp" placeholder="pedido cancelado"></div>
       <div class="ex" data-p="MP_BAIXA"><label>Motivo da baixa (obrigatório)</label><input id="motBx" list="lstMotBx" placeholder="ex.: usado sem bipar">
@@ -191,7 +192,7 @@ function atualizarCache() {
 }
 function preencher() {
   var c = CACHE || {}, op = function (id, arr, vazio) { var s = el(id), v = s.value; s.innerHTML = (vazio ? '<option value="">— escolha —</option>' : '') + (arr || []).map(function (x) { return typeof x === 'string' ? '<option>' + esc(x) + '</option>' : '<option value="' + esc(x.ref) + '">' + esc(x.txt) + '</option>'; }).join(''); s.value = v; };
-  op('destino', c.destinos, true); op('contaExp', c.contasExp, true); if (!el('contaExp').value && L('sel_contaExp', '')) el('contaExp').value = L('sel_contaExp', ''); op('destVol', c.volDestinos, true); op('opMP', c.opsMP, true);
+  op('destino', c.destinos, true); op('contaExp', c.contasExp, true); op('platExp', c.platsExp, true); if (!el('platExp').value && L('sel_platExp', '')) el('platExp').value = L('sel_platExp', ''); if (!el('contaExp').value && L('sel_contaExp', '')) el('contaExp').value = L('sel_contaExp', ''); op('destVol', c.volDestinos, true); op('opMP', c.opsMP, true);
   var p = L('posto', null); if (p) el('posto').value = p;
   el('motBx').value = L('sel_motBx', '');
   ['destino', 'destVol', 'opMP'].forEach(function (id) { var v = L('sel_' + id, ''); if (v) el(id).value = v; el(id).onchange = function () { G('sel_' + id, el(id).value); }; });
@@ -256,6 +257,7 @@ function lido(cod) {
   if (/^EXP_/.test(el('posto').value)) cod = expCod(cod);
   var p = el('posto').value, b = { id: uid(), t: agora, posto: p, cracha: crachaEnvio(), etiqueta: cod, s: 'p', msg: '' };
   if (/^EXP_/.test(p)) {
+    if (p === 'EXP_ENT') { if (!el('platExp').value) { msg('ESCOLHA A PLATAFORMA', 'err'); som(false); return; } b.plat = el('platExp').value; }
     if (p === 'EXP_ENT') { if (!el('contaExp').value) { msg('ESCOLHA A CONTA', 'err'); som(false); return; } b.conta = el('contaExp').value; }
     if (p === 'EXP_CANC') b.motivo = el('motExp').value.trim() || 'Pedido cancelado';
   }
@@ -315,7 +317,7 @@ function sync(manual) {
   var inv = INVQ[0];
   if (!pend.length && !inv) { status(); agendarSync(30000); return; }
   SYNC = true; status();
-  var pr = pend.length ? api({ acao: 'sync', bips: pend.map(function (x) { return { id: x.id, t: x.t, posto: x.posto, cracha: x.cracha, etiqueta: x.etiqueta, destino: x.destino, qtd: x.qtd, opRef: x.opRef, motivo: x.motivo, conta: x.conta }; }) })
+  var pr = pend.length ? api({ acao: 'sync', bips: pend.map(function (x) { return { id: x.id, t: x.t, posto: x.posto, cracha: x.cracha, etiqueta: x.etiqueta, destino: x.destino, qtd: x.qtd, opRef: x.opRef, motivo: x.motivo, conta: x.conta, plat: x.plat }; }) })
     .then(function (r) {
       var M = {}; r.res.forEach(function (x) { M[x.id] = x; });
       BIPS.forEach(function (b) { var x = M[b.id]; if (x) { b.s = x.ok ? 'ok' : 'err'; b.msg = x.msg; b.desc = x.desc || b.desc; } });
@@ -360,7 +362,7 @@ var NOMES = { ENTRADA: 'Entrada', SAIDA: 'Saída', REBARBADO: 'Rebarbado', VOL_I
 function desenhar() {
   el('hist').innerHTML = BIPS.slice(0, 80).map(function (b) {
     var st = b.s === 'p' ? '<span class="st p">⏳ guardado</span>' : b.s === 'ok' ? '<span class="st ok">✔ ' + esc(b.msg) + '</span>' : '<span class="st err">✖ ' + esc(b.msg) + '</span>';
-    return '<tr><td style="white-space:nowrap">' + hm(b.t) + '</td><td><b>' + esc(b.etiqueta) + '</b><br><span class="dica">' + esc(NOMES[b.posto] || b.posto) + (b.destino ? ' → ' + esc(b.destino) : '') + (b.conta ? ' → ' + esc(b.conta) : '') + (b.motivo ? ' — ' + esc(b.motivo) : '') + (b.desc ? ' · ' + esc(b.desc) : '') + '</span><br>' + st + '</td></tr>';
+    return '<tr><td style="white-space:nowrap">' + hm(b.t) + '</td><td><b>' + esc(b.etiqueta) + '</b><br><span class="dica">' + esc(NOMES[b.posto] || b.posto) + (b.destino ? ' → ' + esc(b.destino) : '') + (b.conta ? ' → ' + esc((b.plat ? b.plat + ' / ' : '') + b.conta) : '') + (b.motivo ? ' — ' + esc(b.motivo) : '') + (b.desc ? ' · ' + esc(b.desc) : '') + '</span><br>' + st + '</td></tr>';
   }).join('') || '<tr><td class="dica">Nenhum bip ainda.</td></tr>';
   el('invTit').textContent = 'Etiquetas contadas: ' + INV.length;
   el('invHist').innerHTML = INV.map(function (x, i) {
