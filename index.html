@@ -93,7 +93,8 @@
 
     <div id="boxInv" class="cartao" style="display:none">
       <b>Contagem de inventário</b> <span class="dica" id="invInfo"></span>
-      <p class="dica" style="margin:4px 0 0">Bipe todas as etiquetas que estão no estoque. Saco aberto: toque na etiqueta da lista e digite a quantidade. No final, <b>Enviar contagem</b> e no sistema use <b>Inventário → 📱 Importar do celular</b>.</p>
+      <label style="margin-top:6px">Inventário</label><select id="invSel" onchange="G('invSel', this.value); desenhar()"></select>
+      <p class="dica" style="margin:4px 0 0">Escolha o inventário e bipe as etiquetas. <b>Cada bip vai na hora para o sistema</b> (sem internet fica guardado e vai depois). Se a etiqueta já foi contada por qualquer pessoa, aparece <b>JÁ CONTADA</b>. Saco aberto: toque na etiqueta da lista e digite a quantidade.</p>
     </div>
 
     <div id="cam"><button id="camFechar" onclick="fecharCam()">✕ Fechar</button><div id="reader"></div></div>
@@ -113,10 +114,11 @@
 
     <div id="listaInv" class="cartao" style="display:none">
       <div class="linha" style="align-items:center"><b style="flex:1" id="invTit">Etiquetas contadas: 0</b>
-        <button class="verm" style="flex:0 0 auto;padding:8px 12px;font-size:14px" onclick="limparInv()">Limpar</button></div>
+        <button class="verde" style="flex:0 0 auto;padding:8px 12px;font-size:14px" onclick="sync(true)">Enviar agora</button>
+        <button class="verm" style="flex:0 0 auto;padding:8px 12px;font-size:14px" onclick="limparInv()">Limpar lista</button></div>
       <table><tbody id="invHist"></tbody></table>
-      <button class="big verde" style="margin-top:10px" onclick="enviarInv()">Enviar contagem</button>
       <div id="invFila" class="dica"></div>
+      <div class="dica" style="margin-top:6px">⏳ = guardado, envia sozinho · ✔ = está no sistema · ⚠ = já tinha sido contada · "Limpar lista" só limpa a tela deste celular (o que já foi enviado continua no sistema).</div>
     </div>
 
     <div class="cartao dica">
@@ -155,7 +157,7 @@ function tokCracha(c, pin){ return hex(sha256bytes(String(c).toUpperCase()+'|'+S
 // ---------- armazenamento local
 function L(k, def) { try { var v = localStorage.getItem('lc_' + k); return v ? JSON.parse(v) : def; } catch (e) { return def; } }
 function G(k, v) { try { localStorage.setItem('lc_' + k, JSON.stringify(v)); } catch (e) {} }
-var CFG = L('cfg', null), CACHE = L('cache', null), BIPS = L('bips', []), INV = L('inv', []), INVQ = L('invq', []), PESSOA = L('pessoa', null);
+var CFG = L('cfg', null), CACHE = L('cache', null), BIPS = L('bips', []), INV = L('inv2', []), INVQ = L('invq', []), PESSOA = L('pessoa', null);
 if (PESSOA && (!PESSOA.t || Date.now() - PESSOA.t > 12 * 3600e3)) { PESSOA = null; }
 var el = function (id) { return document.getElementById(id); };
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -192,6 +194,7 @@ function atualizarCache() {
 }
 function preencher() {
   var c = CACHE || {}, op = function (id, arr, vazio) { var s = el(id), v = s.value; s.innerHTML = (vazio ? '<option value="">— escolha —</option>' : '') + (arr || []).map(function (x) { return typeof x === 'string' ? '<option>' + esc(x) + '</option>' : '<option value="' + esc(x.ref) + '">' + esc(x.txt) + '</option>'; }).join(''); s.value = v; };
+  var isv = el('invSel'), iv0 = isv.value || L('invSel', ''); isv.innerHTML = '<option value="">— escolha o inventário —</option>' + (c.invs || []).map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.id + ' — ' + x.nome) + '</option>'; }).join(''); isv.value = iv0; if (isv.value !== iv0) isv.value = '';
   op('destino', c.destinos, true); op('contaExp', c.contasExp, true); op('platExp', c.platsExp, true); if (!el('platExp').value && L('sel_platExp', '')) el('platExp').value = L('sel_platExp', ''); if (!el('contaExp').value && L('sel_contaExp', '')) el('contaExp').value = L('sel_contaExp', ''); op('destVol', c.volDestinos, true); op('opMP', c.opsMP, true);
   var p = L('posto', null); if (p) el('posto').value = p;
   el('motBx').value = L('sel_motBx', '');
@@ -224,6 +227,7 @@ function aba(a) {
   el('abBip').className = a === 'bip' ? 'at' : ''; el('abInv').className = a === 'inv' ? 'at' : '';
   el('boxBip').style.display = el('listaBip').style.display = a === 'bip' ? '' : 'none';
   el('boxInv').style.display = el('listaInv').style.display = a === 'inv' ? '' : 'none';
+  if (a === 'inv') atualizarCache();
   desenhar();
 }
 function trocarPosto() {
@@ -282,11 +286,14 @@ function expCod(t) {   // QR do Mercado Livre: {"id":"4401...","t":"lm"} → só
   if (/[{}"]/.test(t)) { var d = t.match(/\d{8,}/); if (d) return d[0]; }
   return t.replace(/\s+/g, '').toUpperCase();
 }
+function invAtual() { return el('invSel').value; }
 function lidoInv(cod, t) {
   if (/^(OP|MP|MO|SB)-/.test(cod)) { msg('Etiqueta ' + cod + ' não entra no inventário de peças.', 'err'); som(false); return; }
-  if (INV.some(function (x) { return x.num === cod; })) { msg('JÁ CONTADA — ' + cod, 'aviso'); som(false); return; }
-  INV.unshift({ num: cod, qtd: '', t: t }); G('inv', INV);
-  msg('✔ ' + cod + ' (' + INV.length + ')', 'ok'); som(true); desenhar();
+  var inv = invAtual(); if (!inv) { msg('ESCOLHA O INVENTÁRIO', 'err'); som(false); return; }
+  var ja = INV.filter(function (x) { return x.inv === inv && x.num === cod && x.s !== 'dup' && x.s !== 'del' && x.s !== 'err'; })[0];
+  if (ja) { msg('⚠ JÁ CONTADA neste celular às ' + hm(ja.t) + ' — ' + cod, 'aviso'); som(false); return; }
+  INV.unshift({ id: uid(), inv: inv, num: cod, qtd: '', t: t, cracha: crachaEnvio(), s: 'p', op: 'add', msg: '' }); G('inv2', INV);
+  msg('✔ ' + cod + (navigator.onLine ? ' — conferindo...' : ' — guardado (off-line)'), 'ok'); som(true); desenhar(); agendarSync(300);
 }
 function digitado() { var v = el('dig').value; el('dig').value = ''; ULT = { c: '', t: 0 }; lido(v); }
 
@@ -315,7 +322,14 @@ function sync(manual) {
   if (!navigator.onLine) { if (manual) msg('Sem internet agora. Os bips ficam guardados e vão sozinhos depois.', 'aviso'); agendarSync(); status(); return; }
   var pend = BIPS.filter(function (x) { return x.s === 'p'; }).reverse().slice(0, 40);
   var inv = INVQ[0];
-  if (!pend.length && !inv) { status(); agendarSync(30000); return; }
+  var iops = [];
+  INV.forEach(function (x) {
+    if (x.s === 'p') iops.push({ id: x.id, inv: x.inv, num: x.num, qtd: x.qtd, t: x.t, cracha: x.cracha, op: 'add' });
+    else if (x.s === 'ok' && x.pd) iops.push({ id: x.id + 'd', inv: x.inv, num: x.num, cracha: x.cracha, op: 'del', _x: x });
+    else if (x.s === 'ok' && x.pq) iops.push({ id: x.id + 'q' + Date.now(), inv: x.inv, num: x.num, qtd: x.qtd, cracha: x.cracha, op: 'qtd', _x: x });
+  });
+  iops = iops.slice(0, 80);
+  if (!pend.length && !inv && !iops.length) { status(); agendarSync(30000); return; }
   SYNC = true; status();
   var pr = pend.length ? api({ acao: 'sync', bips: pend.map(function (x) { return { id: x.id, t: x.t, posto: x.posto, cracha: x.cracha, etiqueta: x.etiqueta, destino: x.destino, qtd: x.qtd, opRef: x.opRef, motivo: x.motivo, conta: x.conta, plat: x.plat }; }) })
     .then(function (r) {
@@ -327,14 +341,30 @@ function sync(manual) {
       if (av.length) { var b0 = BIPS.filter(function (b) { return b.id === av[0].id; })[0]; msg('⚠ ' + (b0 ? b0.etiqueta + ' — ' : '') + av[0].msg, 'err'); som(false); setTimeout(function () { som(false); }, 700); setTimeout(function () { som(false); }, 1400); }
       else if (erros) { msg(erros + ' bip(s) recusado(s) pelo sistema — veja em vermelho na lista', 'err'); som(false); }
     }) : Promise.resolve();
+  pr = pr.then(function () {
+    if (!iops.length) return;
+    return api({ acao: 'invbip', ops: iops.map(function (o) { var c = {}; for (var k in o) if (k !== '_x') c[k] = o[k]; return c; }) }).then(function (r) {
+      var M = {}; r.res.forEach(function (x) { M[x.id] = x; });
+      var dups = [];
+      iops.forEach(function (o) {
+        var x = M[o.id]; if (!x) return;
+        if (o.op === 'add') { var it = INV.filter(function (y) { return y.id === o.id; })[0]; if (!it) return; it.s = x.ok ? 'ok' : (x.dup ? 'dup' : 'err'); it.msg = x.msg; if (x.dup && !x.rep) dups.push(it); }
+        else if (o.op === 'del') { if (x.ok) INV.splice(INV.indexOf(o._x), 1); else { o._x.pd = 0; o._x.msg = x.msg; } }
+        else { o._x.pq = 0; if (!x.ok) o._x.msg = x.msg; }
+      });
+      G('inv2', INV);
+      if (dups.length) { msg('⚠ ' + dups[0].num + ' — ' + dups[0].msg, 'err'); som(false); setTimeout(function () { som(false); }, 700); }
+      else if (iops.some(function (o) { return o.op === 'add'; }) && ABA === 'inv') { var ult = INV.filter(function (y) { return y.id === iops[iops.length - 1].id; })[0]; if (ult && ult.s === 'ok') msg('✔ ' + ult.num + ' — ' + ult.msg, 'ok'); else if (ult && ult.s === 'err') { msg('✖ ' + ult.num + ' — ' + ult.msg, 'err'); som(false); } }
+    });
+  });
   pr.then(function () {
     if (!inv) return;
     return api({ acao: 'inv', id: inv.id, cracha: inv.cracha, itens: inv.itens }).then(function (r) { INVQ.shift(); G('invq', INVQ); msg('Contagem enviada: ' + r.n + ' etiqueta(s). No sistema: Inventário → 📱 Importar do celular', 'ok'); });
   }).catch(function (e) { if (manual) msg('Não enviou: ' + e.message + '. Tenta de novo sozinho.', 'aviso'); })
-    .then(function () { SYNC = false; desenhar(); status(); agendarSync(BIPS.some(function (x) { return x.s === 'p'; }) || INVQ.length ? 4000 : 30000); });
+    .then(function () { SYNC = false; desenhar(); status(); agendarSync(BIPS.some(function (x) { return x.s === 'p'; }) || INVQ.length || INV.some(function (x) { return x.s === 'p' || x.pq || x.pd; }) ? 4000 : 30000); });
 }
 function status() {
-  var on = navigator.onLine, n = BIPS.filter(function (x) { return x.s === 'p'; }).length + INVQ.length;
+  var on = navigator.onLine, n = BIPS.filter(function (x) { return x.s === 'p'; }).length + INVQ.length + INV.filter(function (x) { return x.s === 'p' || x.pq || x.pd; }).length;
   el('net').textContent = SYNC ? 'Enviando…' : on ? 'Online' : 'Off-line'; el('net').className = 'pill' + (on ? '' : ' off');
   el('npend').style.display = n ? '' : 'none'; el('npend').textContent = n + ' a enviar';
 }
@@ -350,12 +380,22 @@ function enviarInv() {
   INVQ.push({ id: 'INV-' + uid(), cracha: crachaEnvio(), itens: INV.slice().reverse() }); G('invq', INVQ);
   INV = []; G('inv', INV); desenhar(); msg(navigator.onLine ? 'Enviando contagem...' : 'Contagem guardada — envia quando tiver internet', 'ok'); sync(true);
 }
-function limparInv() { if (INV.length && !confirm('Apagar a contagem atual (' + INV.length + ' etiquetas)?')) return; INV = []; G('inv', INV); desenhar(); }
-function qtdInv(i) {
-  var q = prompt('Quantas peças tem no saco ' + INV[i].num + '?\n(vazio = saco cheio)', INV[i].qtd || ''); if (q === null) return;
-  INV[i].qtd = q.replace(/\D/g, ''); G('inv', INV); desenhar();
+function limparInv() {
+  var pend = INV.filter(function (x) { return x.s === 'p' || x.pq || x.pd; }).length;
+  if (pend) { msg('Ainda tem ' + pend + ' bip(s) para enviar. Espere enviar antes de limpar.', 'err'); return; }
+  if (INV.length && !confirm('Limpar a lista deste celular? (o que já foi enviado continua no sistema)')) return; INV = []; G('inv2', INV); desenhar();
 }
-function tirarInv(i) { INV.splice(i, 1); G('inv', INV); desenhar(); }
+function qtdInv(id) {
+  var x = INV.filter(function (y) { return y.id === id; })[0]; if (!x) return;
+  var q = prompt('Quantas peças tem no saco ' + x.num + '?\n(vazio = saco cheio)', x.qtd || ''); if (q === null) return;
+  x.qtd = q.replace(/\D/g, ''); if (x.s === 'ok') x.pq = 1; G('inv2', INV); desenhar(); agendarSync(300);
+}
+function tirarInv(id) {
+  var x = INV.filter(function (y) { return y.id === id; })[0]; if (!x) return;
+  if (!confirm('Tirar ' + x.num + ' da contagem?')) return;
+  if (x.s === 'p') INV.splice(INV.indexOf(x), 1); else if (x.s === 'ok') x.pd = 1; else INV.splice(INV.indexOf(x), 1);
+  G('inv2', INV); desenhar(); agendarSync(300);
+}
 
 // ---------- lista
 var NOMES = { ENTRADA: 'Entrada', SAIDA: 'Saída', REBARBADO: 'Rebarbado', VOL_INJ: 'Volante injetado', VOL_SAIDA: 'Volante saída', MP_ABAST: 'Abastecer MP', MP_BAIXA: 'Baixa MP', EXP_ENT: 'Expedição entrada', EXP_SAI: 'Expedição saída', EXP_CANC: 'Expedição cancelar' };
@@ -364,12 +404,14 @@ function desenhar() {
     var st = b.s === 'p' ? '<span class="st p">⏳ guardado</span>' : b.s === 'ok' ? '<span class="st ok">✔ ' + esc(b.msg) + '</span>' : '<span class="st err">✖ ' + esc(b.msg) + '</span>';
     return '<tr><td style="white-space:nowrap">' + hm(b.t) + '</td><td><b>' + esc(b.etiqueta) + '</b><br><span class="dica">' + esc(NOMES[b.posto] || b.posto) + (b.destino ? ' → ' + esc(b.destino) : '') + (b.conta ? ' → ' + esc((b.plat ? b.plat + ' / ' : '') + b.conta) : '') + (b.motivo ? ' — ' + esc(b.motivo) : '') + (b.desc ? ' · ' + esc(b.desc) : '') + '</span><br>' + st + '</td></tr>';
   }).join('') || '<tr><td class="dica">Nenhum bip ainda.</td></tr>';
-  el('invTit').textContent = 'Etiquetas contadas: ' + INV.length;
-  el('invHist').innerHTML = INV.map(function (x, i) {
-    return '<tr><td>' + (INV.length - i) + '</td><td onclick="qtdInv(' + i + ')"><b>' + esc(x.num) + '</b>' + (x.qtd ? ' <span class="st p">qtd ' + esc(x.qtd) + '</span>' : ' <span class="dica">(toque p/ qtd)</span>') + '</td><td style="text-align:right"><a href="javascript:void(0)" style="color:#C62828" onclick="tirarInv(' + i + ')">tirar</a></td></tr>';
-  }).join('') || '<tr><td class="dica">Nenhuma etiqueta contada.</td></tr>';
-  el('invFila').textContent = INVQ.length ? INVQ.length + ' contagem(ns) aguardando envio' : '';
-  el('invInfo').textContent = INV.length ? '— ' + INV.length + ' etiqueta(s)' : '';
+  var iv = el('invSel') ? el('invSel').value : '', LI = INV.filter(function (x) { return x.inv === iv; }), nOk = LI.filter(function (x) { return x.s === 'ok' || x.s === 'p'; }).length;
+  el('invTit').textContent = 'Contadas neste celular: ' + nOk;
+  el('invHist').innerHTML = LI.slice(0, 300).map(function (x) {
+    var st = x.s === 'p' ? '<span class="st p">⏳ guardado</span>' : x.s === 'ok' ? '<span class="st ok">✔ ' + esc(x.msg || 'no sistema') + (x.pq || x.pd ? ' (enviando alteração…)' : '') + '</span>' : x.s === 'dup' ? '<span class="st err">⚠ ' + esc(x.msg) + '</span>' : '<span class="st err">✖ ' + esc(x.msg) + '</span>';
+    return '<tr><td style="white-space:nowrap">' + hm(x.t) + '</td><td onclick="qtdInv(\'' + x.id + '\')"><b>' + esc(x.num) + '</b>' + (x.qtd ? ' <span class="st p">qtd ' + esc(x.qtd) + '</span>' : (x.s === 'ok' || x.s === 'p' ? ' <span class="dica">(toque p/ qtd)</span>' : '')) + '<br>' + st + '</td><td style="text-align:right">' + (x.s === 'ok' || x.s === 'p' ? '<a href="javascript:void(0)" style="color:#C62828" onclick="tirarInv(\'' + x.id + '\')">tirar</a>' : '') + '</td></tr>';
+  }).join('') || '<tr><td class="dica">Nenhuma etiqueta contada neste inventário.</td></tr>';
+  el('invFila').textContent = INVQ.length ? INVQ.length + ' contagem(ns) antiga(s) aguardando envio' : '';
+  el('invInfo').textContent = nOk ? '— ' + nOk + ' etiqueta(s)' : '';
   status();
 }
 function limparVelhos() {   // guarda só 3 dias de bips já enviados
